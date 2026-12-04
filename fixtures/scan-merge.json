@@ -1,0 +1,5 @@
+{
+  "request_id": "scan-merge",
+  "expected_revision": 4,
+  "at_tick": 3
+}

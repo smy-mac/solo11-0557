@@ -1,0 +1,9 @@
+{
+  "request_id": "merge-success",
+  "expected_revision": 1,
+  "at_tick": 0,
+  "tray": "T1",
+  "bag": "P1",
+  "credential": "intake",
+  "line": "A"
+}

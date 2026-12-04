@@ -1,0 +1,97 @@
+{
+  "request_id": "joint",
+  "expected_revision": 0,
+  "at_tick": 0,
+  "config": {
+    "bench": "joint",
+    "A": {
+      "length": 10,
+      "speed": 6,
+      "read": 4,
+      "window_start": 4,
+      "window_end": 6,
+      "slip": 2,
+      "delay": 1
+    },
+    "B": {
+      "length": 10,
+      "speed": 6,
+      "read": 4,
+      "window_start": 4,
+      "window_end": 6,
+      "slip": 2,
+      "delay": 1
+    },
+    "M": {
+      "length": 8,
+      "speed": 4,
+      "distance": 5,
+      "capacity": 2
+    },
+    "E": {
+      "length": 6,
+      "speed": 3
+    },
+    "R": {
+      "length": 6,
+      "speed": 3
+    }
+  },
+  "trays": [
+    "T1",
+    "T2",
+    "T3"
+  ],
+  "bags": [
+    {
+      "id": "P1",
+      "label": "tag-P1",
+      "mass": 2,
+      "flight": "F",
+      "slot": "plus"
+    },
+    {
+      "id": "P2",
+      "label": "tag-P2",
+      "mass": 2,
+      "flight": "F",
+      "slot": "zero"
+    }
+  ],
+  "flights": [
+    {
+      "id": "F",
+      "cutoff": 5,
+      "unit": {
+        "max_mass": 10,
+        "center_min": 0,
+        "center_max": 2
+      },
+      "slots": [
+        {
+          "id": "zero",
+          "arm": 0
+        },
+        {
+          "id": "plus",
+          "arm": 2
+        }
+      ]
+    },
+    {
+      "id": "G",
+      "cutoff": 12,
+      "unit": {
+        "max_mass": 10,
+        "center_min": 0,
+        "center_max": 2
+      },
+      "slots": [
+        {
+          "id": "plus",
+          "arm": 2
+        }
+      ]
+    }
+  ]
+}

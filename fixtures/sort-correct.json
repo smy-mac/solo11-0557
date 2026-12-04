@@ -1,0 +1,12 @@
+{
+  "request_id": "sort-correct",
+  "expected_revision": 6,
+  "at_tick": 4,
+  "tray": "T1",
+  "line": "A",
+  "label": "tag-remapped",
+  "flight": "G",
+  "slot": "plus",
+  "reason": "desk reroute",
+  "expected_binding_revision": 1
+}

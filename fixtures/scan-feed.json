@@ -1,0 +1,8 @@
+{
+  "request_id": "scan-feed",
+  "expected_revision": 1,
+  "at_tick": 0,
+  "tray": "T1",
+  "bag": "P1",
+  "line": "A"
+}

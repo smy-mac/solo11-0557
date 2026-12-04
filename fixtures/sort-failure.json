@@ -1,0 +1,8 @@
+{
+  "request_id": "sort-failure",
+  "expected_revision": 2,
+  "at_tick": 0,
+  "tray": "T2",
+  "bag": "P2",
+  "line": "A"
+}

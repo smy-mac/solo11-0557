@@ -1,0 +1,8 @@
+{
+  "request_id": "scan-read",
+  "expected_revision": 2,
+  "at_tick": 1,
+  "reads": {
+    "T1": "tag-P1"
+  }
+}

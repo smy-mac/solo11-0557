@@ -1,0 +1,8 @@
+{
+  "request_id": "load-failure",
+  "expected_revision": 1,
+  "at_tick": 0,
+  "tray": "T1",
+  "bag": "P2",
+  "credential": "intake"
+}
