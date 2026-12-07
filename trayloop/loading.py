@@ -1,5 +1,6 @@
 from fractions import Fraction
 
+from . import relabel
 from .validation import require
 from .world import key
 
@@ -64,11 +65,23 @@ def finish(world, tray):
     bag = tray['bag']
     binding = world.binding(bag)
     flight, slot = binding['flight'], binding['slot']
+    authority = relabel.authority(world, tray)
+    if authority is None:
+        # A relabel epoch invalidated the old ticket/chain and neither a
+        # post-relabel read nor a matching field-check continuation exists.
+        # Do not load on the old correspondence; take the exception channel.
+        world.emit('LOAD_DECISION', tray=tray['id'], bag=bag, flight=flight, slot=slot,
+                   reason=relabel.UNAUTHORIZED, candidate=None, actual=totals(world, flight),
+                   authority=None, binding_revision=binding['binding_revision'],
+                   relabel_revision=binding.get('relabel_revision'),
+                   current_label=binding['label'])
+        reject_to_e(world, tray, relabel.UNAUTHORIZED)
+        return
     reason, trial = candidate(world, bag, flight, slot)
     if reason == 'ACCEPTED' and world.segment('R'):
         reason = 'RETURN_FULL'
     world.emit('LOAD_DECISION', tray=tray['id'], bag=bag, flight=flight, slot=slot,
-               reason=reason, candidate=trial, actual=totals(world, flight))
+               reason=reason, candidate=trial, actual=totals(world, flight), authority=authority)
     if reason == 'ACCEPTED':
         place(world, bag, flight, slot)
         tray['bag'] = None

@@ -213,6 +213,47 @@ def interrupted_load(s):
             'SELECT count(*) FROM requests WHERE request_id=?', (data['request_id'],)).fetchone()[0], 1)
 
 
+def relabel_continuation(s):
+    """Joint bench: P1/P2 tags swapped at tick 2 with a T1 field check.
+
+    Chosen evidence mode is per-tray continuation: the check continues T1's
+    originally valid ticket, so beat 4 loads P1 into F/plus and beat 5 seals
+    F with P1 on the manifest.
+    """
+    s.feed()
+    read = s.next(reads={'T1': 'tag-P1'})  # beat 1: normal read of the original tag
+    s.check('relabel beat1 read', reason(read, 'READ'), 'MATCH')
+    gate = s.next()  # beat 2: T1 freezes and enters M@0
+    s.check('relabel beat2 admitted', reason(gate, 'MERGE_DECISION'), 'ADMITTED')
+    s.location('T1', 'M', 0)
+    payload = s.payload('sort relabel', changes=[
+        dict(bag='P1', expected_binding_revision=1, label='tag-P2', reason='tags exchanged'),
+        dict(bag='P2', expected_binding_revision=1, label='tag-P1', reason='tags exchanged'),
+    ], checks=[dict(tray='T1', passage=1, bag='P1', label='tag-P2')])
+    receipt = storage.submit(s.db, 'sort relabel', payload)
+    s.check('relabel request revision', receipt['revision'], 5)
+    world = s.world()
+    s.check('relabel appends one binding per bag',
+            sorted(k for k, v in world.bindings.items() if v['binding_revision'] == 2),
+            ['["P1",2]', '["P2",2]'])
+    s.check('relabel keeps old bindings',
+            (world.bindings['["P1",1]']['label'], world.bindings['["P2",1]']['label']),
+            ('tag-P1', 'tag-P2'))
+    s.check('relabel keeps tray position and passage',
+            [world.trays['T1']['section'], world.trays['T1']['x'], world.trays['T1']['passage']],
+            ['M', 0, 1])
+    s.next()  # beat 3: M 0 -> 4
+    s.location('T1', 'M', 4)
+    load = s.next()  # beat 4: M end -> loading, continued by the field check
+    decision = next(d for d in load['decisions'] if d['action'] == 'LOAD_DECISION')
+    s.check('relabel continued load', decision['reason'], 'ACCEPTED')
+    s.check('relabel receipt cites field check', decision['authority']['kind'], 'FIELD_CHECK')
+    s.weight('F', 2, 4, 2)
+    s.next()  # beat 5: F seals with P1
+    world = s.world()
+    s.check('relabel beat5 manifest', [p['bag'] for p in world.manifests['F']['pieces']], ['P1'])
+
+
 def backpressure(s):
     for step, (head, tail, old, pieces) in enumerate([
         (('M', 8), ('M', 3), ('R', 3), []), (('R', 0), ('M', 7), ('POOL', 0), ['P1']),
@@ -251,4 +292,5 @@ def run_demo():
                                          ('balance-success', balance, False), ('balance-reject', balance, True)]:
             exercise(folder, name, name, scenario, rejected)
         exercise(folder, 'backpressure', 'backpressure', backpressure)
+        exercise(folder, 'relabel-continuation', 'joint', relabel_continuation)
     return dict(ok=all(c['ok'] for s in scenarios.values() for c in s['assertions']), scenarios=scenarios)

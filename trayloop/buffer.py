@@ -1,3 +1,4 @@
+from . import relabel
 from .loading import finish
 from .routing import boundary, entry, freeze
 from .validation import require
@@ -41,7 +42,8 @@ def admit(world):
             del world.pending[line]
         world.emit('MERGE_DECISION', tray=tray['id'], bag=tray['bag'], line=line,
                    reason=reason, clearance=clearance, count=len(existing), capacity=cfg['capacity'],
-                   distance=cfg['distance'], winner=winner, cursor_before=before, cursor_after=world.cursor)
+                   distance=cfg['distance'], winner=winner, cursor_before=before, cursor_after=world.cursor,
+                   authority=relabel.authority(world, tray))
 
 
 def offer(world, data):

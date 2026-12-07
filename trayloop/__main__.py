@@ -14,7 +14,8 @@ def parser():
         if command != 'demo':
             options.add_argument('--db', required=True)
         if command in ('sort', 'merge', 'load'):
-            options.add_argument('action', choices=['feed', 'correct'] if command == 'sort' else ['offer'])
+            choices = ['feed', 'correct', 'relabel'] if command == 'sort' else ['offer']
+            options.add_argument('action', choices=choices)
         if command in ('seed', 'sort', 'merge', 'load', 'step'):
             options.add_argument('--file', required=True)
         if command == 'show':

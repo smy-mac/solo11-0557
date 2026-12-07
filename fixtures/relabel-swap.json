@@ -1,0 +1,27 @@
+{
+  "request_id": "relabel-swap",
+  "expected_revision": 4,
+  "at_tick": 2,
+  "changes": [
+    {
+      "bag": "P1",
+      "expected_binding_revision": 1,
+      "label": "tag-P2",
+      "reason": "joint desk found P1/P2 tags exchanged at the merge gate"
+    },
+    {
+      "bag": "P2",
+      "expected_binding_revision": 1,
+      "label": "tag-P1",
+      "reason": "joint desk found P1/P2 tags exchanged at the merge gate"
+    }
+  ],
+  "checks": [
+    {
+      "tray": "T1",
+      "passage": 1,
+      "bag": "P1",
+      "label": "tag-P2"
+    }
+  ]
+}

@@ -3,7 +3,8 @@ from dataclasses import dataclass, field
 from .validation import REV_LIMIT, integer, require
 
 TABLES = ('trays', 'bags', 'bindings', 'flights', 'units', 'slots', 'pieces',
-          'reads', 'tickets', 'routes', 'pending', 'manifests', 'handoffs', 'credentials')
+          'reads', 'tickets', 'routes', 'pending', 'manifests', 'handoffs', 'credentials',
+          'relabels', 'checks', 'cancels')
 
 
 def key(*parts):

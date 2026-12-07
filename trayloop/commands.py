@@ -1,11 +1,14 @@
 from . import buffer, loading, motion, returns, routing, seed
+from . import relabel
 from .validation import REV_LIMIT, fields, integer, require, text
 
 BASE = 'request_id expected_revision at_tick'
+RELABEL_OPTIONAL = ' '.join(sorted(relabel.GROUP_KEYS + relabel.CHECK_KEYS))
 COMMANDS = {
     'seed': (seed.opening, 'config trays bags flights', 'credentials loaded'),
     'sort feed': (routing.feed, 'tray bag line', ''),
     'sort correct': (routing.correct, 'tray line label flight slot reason expected_binding_revision', ''),
+    'sort relabel': (relabel.apply, '', RELABEL_OPTIONAL),
     'merge offer': (buffer.offer, 'tray bag line credential', ''),
     'load offer': (loading.offer, 'tray bag credential', ''),
 }
@@ -17,6 +20,8 @@ def step(world, data):
     buffer.advance(world)
     motion.advance(world, data)
     motion.exceptions(world)
+    relabel.advance(world)
+    relabel.enforce_pending(world)
     buffer.admit(world)
 
 
