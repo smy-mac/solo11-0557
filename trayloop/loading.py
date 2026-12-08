@@ -1,5 +1,6 @@
 from fractions import Fraction
 
+from . import staged_loading
 from .validation import require
 from .world import key
 
@@ -34,14 +35,16 @@ def candidate(world, bag, flight, slot):
         return 'SLOT_OCCUPIED', result
     if result['mass'] > unit['max_mass']:
         return 'OVERWEIGHT', result
-    if not unit['center_min'] * result['mass'] <= result['moment'] <= unit['center_max'] * result['mass']:
-        return 'OFF_CENTER', result
+    if not staged_loading.enabled(world, flight):
+        if not unit['center_min'] * result['mass'] <= result['moment'] <= unit['center_max'] * result['mass']:
+            return 'OFF_CENTER', result
     return 'ACCEPTED', result
 
 
-def place(world, bag, flight, slot):
+def place(world, bag, flight, slot, staged=False):
     world.pieces[bag] = dict(bag=bag, flight=flight, slot=slot,
-                             mass=world.bags[bag]['mass'], state='LOADED', tick=world.tick)
+                             mass=world.bags[bag]['mass'],
+                             state='STAGED' if staged else 'LOADED', tick=world.tick)
     world.bags[bag]['state'] = 'LOADED'
 
 
@@ -49,11 +52,13 @@ def seal(world):
     for flight, row in sorted(world.flights.items()):
         if row['state'] != 'OPEN' or world.tick < row['cutoff']:
             continue
+        extra = staged_loading.close(world, flight) if staged_loading.enabled(world, flight) else {}
         row['state'] = world.units[flight]['state'] = 'SEALED'
         for piece in world.pieces.values():
             if piece['flight'] == flight:
                 piece['state'] = 'SEALED'
-        manifest = dict(tick=world.tick, flight=flight, pieces=contents(world, flight), **totals(world, flight))
+        manifest = dict(tick=world.tick, flight=flight, pieces=contents(world, flight),
+                        **totals(world, flight), **extra)
         world.manifests[flight] = manifest
         world.emit('SEAL', **{k: v for k, v in manifest.items() if k != 'tick'})
 
@@ -70,7 +75,7 @@ def finish(world, tray):
     world.emit('LOAD_DECISION', tray=tray['id'], bag=bag, flight=flight, slot=slot,
                reason=reason, candidate=trial, actual=totals(world, flight))
     if reason == 'ACCEPTED':
-        place(world, bag, flight, slot)
+        place(world, bag, flight, slot, staged=staged_loading.enabled(world, flight))
         tray['bag'] = None
         world.handoff(tray, 'R', 'UNLOADED', unloaded_bag=bag)
     elif reason != 'RETURN_FULL':

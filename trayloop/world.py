@@ -74,7 +74,7 @@ class World:
                     mass=sum(b['mass'] for b in self.bags.values()),
                     bag_states={state: dict(count=sum(b['state'] == state for b in self.bags.values()),
                                            mass=sum(b['mass'] for b in self.bags.values() if b['state'] == state))
-                                for state in ('WAITING', 'ON_TRAY', 'LOADED')})
+                                for state in ('WAITING', 'ON_TRAY', 'LOADED', 'HELD')})
 
     def verify(self):
         if not self.config:
@@ -85,13 +85,14 @@ class World:
         occupied = set()
         for bag, row in self.bags.items():
             require((bag in linked, bag in self.pieces) ==
-                    {'ON_TRAY': (True, False), 'LOADED': (False, True), 'WAITING': (False, False)}[row['state']],
+                    {'ON_TRAY': (True, False), 'LOADED': (False, True),
+                     'WAITING': (False, False), 'HELD': (False, False)}[row['state']],
                     'BAG_STATE_INVARIANT')
         for piece in self.pieces.values():
             location = key(piece['flight'], piece['slot'])
+            states = ('SEALED',) if piece['flight'] in self.manifests else ('LOADED', 'STAGED')
             require(location in self.slots and location not in occupied and
-                    piece['mass'] == self.bags[piece['bag']]['mass'] and
-                    piece['state'] == ('SEALED' if piece['flight'] in self.manifests else 'LOADED'),
+                    piece['mass'] == self.bags[piece['bag']]['mass'] and piece['state'] in states,
                     'PIECE_INVARIANT')
             occupied.add(location)
         for flight, status in self.flights.items():

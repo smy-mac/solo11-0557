@@ -2,13 +2,13 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from trayloop import audit, buffer, loading, motion, returns, routing, storage
+from trayloop import audit, buffer, loading, motion, returns, routing, staged_loading, storage
 from trayloop.demo import backpressure, balance, bench, cutoff, fixture, reason, scan
 
 
 def setUpModule():
     root = Path(__file__).resolve().parents[1]
-    for module in (audit, buffer, loading, motion, returns, routing, storage):
+    for module in (audit, buffer, loading, motion, returns, routing, staged_loading, storage):
         actual = Path(module.__file__).resolve()
         print(f'{module.__name__}.__file__ = {actual}', flush=True)
         if actual.parent != root / 'trayloop':

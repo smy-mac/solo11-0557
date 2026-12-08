@@ -67,11 +67,13 @@ python3 -B -m trayloop show --db "$scratch/load.db"
 | `config.E` 和 `config.R` | `{length,speed}` |
 | `trays` | 盘号数组，默认全部在空盘池 |
 | `bags` | `[{id,mass,label,flight,slot}]` |
-| `flights` | `[{id,cutoff,unit,slots}]`，`unit` 为 `{max_mass,center_min,center_max}`，`slots` 为 `[{id,arm}]` |
+| `flights` | `[{id,cutoff,unit,slots}]`，`unit` 为 `{max_mass,center_min,center_max}`，`slots` 为 `[{id,arm}]`，可选 `staged:{groups:[{id,bags,urgent?}]}` 选用地面支撑备装 |
 | `credentials` | 独立台架可用 `{id,kind,bag}`，`kind` 为与台架匹配的 `merge` 或 `load`，授权指定待投包。也可用 `{id,kind:"position",tray,section,x,bag}` 开立期初实体占位，R 省略 `bag`，A/B 只支持读点前的位置 |
 | `loaded` | 已装袋号数组，使用其目标槽位和整组期初质量及重心验收 |
 
 长度、位置、间距与臂长为整数 cm，速度与滑移为整数 cm/拍，重量为整数 g，质量矩为整数 g·cm。台架配置整数绝对值至多 1000000，时钟和版本至多 1000000000，开账对象至多 1000。所有字段均检查结构，拒绝未知键、重复键、浮点数及将布尔值用作数值。场景配置开账后固定。
+
+航班按班选用备装。`groups` 列出互不重叠的完整袋号组，`urgent` 缺省为 `false`，标记急转组。组员必须绑定本航班且不得为期初已装袋；期初已装袋是固定货，不参加备装挑选，封舱时保留。未列组的待投袋按一件一组处理，单件组以袋号为组号，组号不得与之冲突，全部组合计每班至多十二组。启用备装后，装载端把袋从盘上卸到有地面支撑的备装架（件状态 `STAGED`），沿用原绑定槽位；固定货与备装货合计仍受单元质量上限和槽位独占约束，但在地面支撑上允许暂时偏心。卸盘仍需有空回道位置，回道未腾出时袋留在原盘上，不先在账上算作到架。截载时只能从已经全组到架的组里整组选取，与固定货按各自原槽位合算，须满足单元质量和重心边界；挑选按急转组数优先、交舱重量其次取字典序最大，再并列时组号排序靠前的组优先。其余已到架的货逐袋交到地面留置区（袋状态 `HELD`，事件 `GROUND_HOLD`），记清 `MISSING_MEMBERS`（缺组员）或 `GROUP_NOT_SELECTED`（整组未入选），此后不能当作待投货重新投入；仍在输送线上的袋照常走截载拒收。封存清单附 `selected` 和 `held`，与留置交接、在盘袋互相对得上。未启用备装的航班继续按原方式判断和封存。
 
 ## 回执、查询与理由码
 
@@ -85,6 +87,7 @@ python3 -B -m trayloop show --db "$scratch/load.db"
 | 冻结 | 保留读样失败原因，或使用 `TICKET_IMMATURE`、`BINDING_CHANGED`、`TICKET_CONSUMED`、`BOUNDARY_M` |
 | 合流 | `MERGE_CAPACITY` 容量满，`MERGE_CLEARANCE` 净空不足，`ROUND_ROBIN_WAIT` 本拍已有赢家，`ADMITTED` 已接收 |
 | 装载 | `CUTOFF` 已截载，`UNKNOWN_SLOT` 槽位不存在，`SLOT_OCCUPIED` 槽位已占，`OVERWEIGHT` 超重，`OFF_CENTER` 偏心，`RETURN_FULL` 回空满，`ACCEPTED` 已装 |
+| 备装交接 | `GROUND_HOLD` 到架转地面留置，`MISSING_MEMBERS` 缺组员，`GROUP_NOT_SELECTED` 整组未入选 |
 | 转移及占位 | `EXCEPTION_FULL` 保留原位并带 `cause`，`UNLOADED` 卸包送 R，`EMPTY_RETURNED` 回池，`LINE_MOTION`、`MERGE_MOTION`、`RETURN_MOTION` 表示段内运动，`OPENING_POSITION` 为具名初始位置 |
 | 即时操作证据 | `OPENING` 初始化绑定，`FEED` 投入，`CORRECT` 台位更正，`MERGE_OFFER`、`LOAD_OFFER` 为独立交接。更正的绑定记录保留调用者给出的 `reason` |
 
@@ -92,7 +95,7 @@ python3 -B -m trayloop show --db "$scratch/load.db"
 
 - 输入解析和结构使用 `INPUT_FILE`、`INVALID_JSON`、`DUPLICATE_KEY`、`NON_INTEGER_NUMBER`、`FIELDS`、`ARRAY`、`MAP`、`IDENTIFIER`、`INTEGER_RANGE`、`COMMAND`。
 - 存储与请求检查使用 `SCHEMA_VERSION`、`NOT_SEEDED`、`ALREADY_SEEDED`、`REQUEST_CONFLICT`、`REVISION_CONFLICT`、`TICK_CONFLICT`。
-- 开账检查使用 `UNKNOWN_BENCH`、`LINE_CONFIG`、`CENTER_RANGE`、`DUPLICATE_ENTITY`、`SCENARIO_SIZE`、`OPENING_LOAD`、`POSITION_CREDENTIAL` 以及槽位和质量相关码。
+- 开账检查使用 `UNKNOWN_BENCH`、`LINE_CONFIG`、`CENTER_RANGE`、`DUPLICATE_ENTITY`、`SCENARIO_SIZE`、`OPENING_LOAD`、`POSITION_CREDENTIAL`、`STAGED_GROUP`、`STAGED_LIMIT` 以及槽位和质量相关码。
 - 投入、更正和独立承接检查使用 `UNKNOWN_LINE`、`LINE_FULL`、`UNKNOWN_TRAY`、`UNKNOWN_BAG`、`UNKNOWN_FLIGHT`、`UNKNOWN_SLOT`、`BAG_NOT_WAITING`、`TRAY_NOT_EMPTY`、`NOT_AT_DESK`、`BINDING_REVISION`、`LABEL_TAKEN`、`CUTOFF`、`WRONG_BENCH`、`BOUNDARY_CREDENTIAL`、`TERMINAL_OCCUPIED`、`MERGE_CAPACITY`、`MERGE_CLEARANCE`。
 - 步进资格用 `INELIGIBLE_SLIP`、`INELIGIBLE_READ`。状态校验使用 `READ_INVARIANT`、`BAG_TRAY_INVARIANT`、`IDENTITY_INVARIANT`、`BAG_STATE_INVARIANT`、`PIECE_INVARIANT`、`FLIGHT_INVARIANT`、`PENDING_INVARIANT`、`CAPACITY_INVARIANT`、`POSITION_INVARIANT`、`SPACING_INVARIANT`、`TRAY_IDENTITY_INVARIANT`、`CONSERVATION_INVARIANT`。
 
