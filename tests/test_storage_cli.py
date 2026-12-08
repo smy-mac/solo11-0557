@@ -128,5 +128,5 @@ class IntegrationTests(unittest.TestCase):
             data.write_text(body)
             self.assertEqual(self.call('step', '--db', str(db), '--file', str(data), status=2)['reason'], code)
         with sqlite3.connect(db) as conn:
-            conn.execute('PRAGMA user_version=2')
+            conn.execute('PRAGMA user_version=3')
         self.assertEqual(self.call('init', '--db', str(db), status=2)['reason'], 'SCHEMA_VERSION')

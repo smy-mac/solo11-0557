@@ -3,7 +3,8 @@ from dataclasses import dataclass, field
 from .validation import REV_LIMIT, integer, require
 
 TABLES = ('trays', 'bags', 'bindings', 'flights', 'units', 'slots', 'pieces',
-          'reads', 'tickets', 'routes', 'pending', 'manifests', 'handoffs', 'credentials')
+          'reads', 'tickets', 'routes', 'pending', 'manifests', 'handoffs', 'credentials',
+          'tow_forecasts', 'tow_messages', 'tow_commitments', 'tow_handoffs')
 
 
 def key(*parts):
@@ -115,3 +116,5 @@ class World:
                         'SPACING_INVARIANT')
         require(sum(len(self.segment(s)) for s in ('POOL', 'A', 'B', 'M', 'E', 'R')) == len(self.trays),
                 'TRAY_IDENTITY_INVARIANT')
+        from . import tow
+        tow.verify(self)

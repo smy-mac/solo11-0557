@@ -7,7 +7,7 @@ from . import commands
 from .validation import encode, require, text
 from .world import TABLES, World
 
-VERSION = 1
+VERSION = 2
 
 
 @contextmanager

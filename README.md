@@ -53,9 +53,32 @@ python3 -B -m trayloop show --db "$scratch/load.db"
 | `sort correct` | `tray`, `line`, `label`, `flight`, `slot`, `reason`, `expected_binding_revision` | |
 | `merge offer` | `tray`, `bag`, `line`, `credential` | |
 | `load offer` | `tray`, `bag`, `credential` | |
-| `step` | | `slips`, `reads` |
+| `tow book` | `requests` | `forecasts`, `policy` |
+| `step` | | `slips`, `reads`, `lanes` |
 
 `line` 为 `A` 或 `B`。`tray`、`bag`、`label`、`flight`、`slot`、`credential` 和更正 `reason` 使用非空字符串。绑定版本从 1 起。`slips` 为盘号到整数滑移的映射，缺省为 0。`reads` 为盘号到标签字符串或 `null` 的映射，缺省为失读。映射仅能为该拍合格托盘提供输入。两张表可省略。
+
+### 拖运请运（`tow book`）
+
+`requests` 为 1 至 8 张请运单，同一航班一批只许出现一次。每张单含 `flight`、非空 `bags`（必须随箱交到的袋号，不可重复）和整数 `deadline`（最迟交接拍），可选非空 `transfer` 注明紧接转运等备注。`policy` 为 `pieces`（默认，优先保住件数最多的班次）或 `transfer`（优先保住带紧接转运的班次），仅用于同批新单的取舍排序。
+
+一局的第一笔请运可在 `forecasts` 内带 1 至 4 条完整通道开放预报，每条最多 8 拍。所有预报必须覆盖同一组拍号；每条目为 `{tick,flights}`，`flights` 为该拍允许发往的航班数组，空数组或条目缺省表示该拍关闭。预报拍号必须晚于请运拍，航班须已在开账中定义。后续请运沿用已受理的预报，再次携带 `forecasts` 返回 `TOW_FORECAST`。
+
+台架只有一台拖车。每拍 `step` 可在 `lanes` 给出当拍实际开放的航班名单；未开过拖运账的台架传 `lanes` 返回 `TOW_INACTIVE`，旧场景不带该字段时步进与复演方式不变。当拍消息先与当拍以前已确认的消息相容预报比对，再校验当拍名单；没有任何预报能容纳新消息时整笔步进退回，原拍次、版本和拖车状态照旧。发车的通道须在该拍开放，一程占用整车两拍：第 t 拍发车在第 t+2 拍交箱并腾车，腾车当拍可再发一箱；途中关闭只影响新发车，不影响在途交接。
+
+签单只认已经封存且清单包含全部指定袋号的整箱，承诺记录封存拍、清单袋号与质量，实际交接写入 `tow_handoffs` 并能凭同一份清单查到。受理时在每一条仍可能发生的预报里都搜索一个或然排班（信息相同的预报分支当拍动作必须一致，分支随实际消息分化后才可不同），尽量多接本批新单；任一航班无法在所有存活预报里准点交齐则该单退回 `TOW_INFEASIBLE`。后续请运可调整尚未发车的承诺（改袋号、截止拍或转运备注），已发车或已交接的航班返回 `TOW_LOCKED`，在途车辆和既有承诺都计入运力。
+
+| 拖运结果 | 理由码 |
+| --- | --- |
+| 已签准点承诺 | `PROMISED` |
+| 预报下无法准点交齐 | `TOW_INFEASIBLE` |
+| 航班尚未封存 | `TOW_NOT_SEALED` |
+| 封存清单缺少指定袋号 | `TOW_MANIFEST_BAG` |
+| 航班已发车或已交接，不可改单 | `TOW_LOCKED` |
+| 当拍消息淘汰全部预报（步进拒绝） | `TOW_FORECAST` |
+| 未开拖运账即传 `lanes` | `TOW_INACTIVE` |
+| 第二笔请运重复携带预报、预报条数或拍长超限 | `TOW_FORECAST`、`ARRAY` |
+| 办理原则取值非法 | `TOW_POLICY` |
 
 开账字段结构如下。
 
@@ -77,7 +100,7 @@ python3 -B -m trayloop show --db "$scratch/load.db"
 
 接受回执包含 `command`、`request_id`、`tick`、`revision`、`decisions`、`totals`。决定条目用 `action` 区分，含 `tick`、`revision` 及本操作的盘、袋、航班、坐标、候选值或游标等证据。质量对象使用 `mass`、`moment`、`center`，重心表示为 `{numerator,denominator}`，空单元返回 `null`。`LOAD_DECISION.actual` 是判定前单元量，实际提交后可用 `show` 的 `unit_totals` 查看新值。
 
-`show` 接受 `--tick`、`--tray`、`--bag`、`--flight`。指定拍包含该拍的全部已提交即时命令，并从原始请求重建快照。输出 `snapshot`、`desk`、`unit_totals`、`totals` 和 `history`，其中 `history` 元素包含 `input` 和 `receipt`。`audit` 在独立 SQLite 内存库重放原始请求，核对请求身份、回执、实体快照和封存清单。差异报告 `tick`、`table`、`entity` 及 `AUDIT_MISMATCH`。原库通过只读连接打开。
+`show` 接受 `--tick`、`--tray`、`--bag`、`--flight`。指定拍包含该拍的全部已提交即时命令，并从原始请求重建快照。输出 `snapshot`、`desk`、`unit_totals`、`totals` 和 `history`，其中 `history` 元素包含 `input` 和 `receipt`。拖运台账位于快照的 `tow_forecasts`（预报与开账拍）、`tow_messages`（逐拍实际通道名单）、`tow_commitments`（承诺、发车与交接状态）和 `tow_handoffs`（实际交接及其封存清单）四张表，可据此查在途箱和已交接箱；`--flight` 过滤会带出该航班的全部拖运记录。`audit` 在独立 SQLite 内存库重放原始请求，核对请求身份、回执、实体快照和封存清单。差异报告 `tick`、`table`、`entity` 及 `AUDIT_MISMATCH`。原库通过只读连接打开。
 
 | 业务结果 | 理由码 |
 | --- | --- |
@@ -94,11 +117,12 @@ python3 -B -m trayloop show --db "$scratch/load.db"
 - 存储与请求检查使用 `SCHEMA_VERSION`、`NOT_SEEDED`、`ALREADY_SEEDED`、`REQUEST_CONFLICT`、`REVISION_CONFLICT`、`TICK_CONFLICT`。
 - 开账检查使用 `UNKNOWN_BENCH`、`LINE_CONFIG`、`CENTER_RANGE`、`DUPLICATE_ENTITY`、`SCENARIO_SIZE`、`OPENING_LOAD`、`POSITION_CREDENTIAL` 以及槽位和质量相关码。
 - 投入、更正和独立承接检查使用 `UNKNOWN_LINE`、`LINE_FULL`、`UNKNOWN_TRAY`、`UNKNOWN_BAG`、`UNKNOWN_FLIGHT`、`UNKNOWN_SLOT`、`BAG_NOT_WAITING`、`TRAY_NOT_EMPTY`、`NOT_AT_DESK`、`BINDING_REVISION`、`LABEL_TAKEN`、`CUTOFF`、`WRONG_BENCH`、`BOUNDARY_CREDENTIAL`、`TERMINAL_OCCUPIED`、`MERGE_CAPACITY`、`MERGE_CLEARANCE`。
+- 拖运请运使用 `TOW_INACTIVE`、`TOW_FORECAST`、`TOW_POLICY`、`TOW_NOT_SEALED`、`TOW_MANIFEST_BAG`、`TOW_LOCKED`、`TOW_INFEASIBLE`、`TOW_INVARIANT`。
 - 步进资格用 `INELIGIBLE_SLIP`、`INELIGIBLE_READ`。状态校验使用 `READ_INVARIANT`、`BAG_TRAY_INVARIANT`、`IDENTITY_INVARIANT`、`BAG_STATE_INVARIANT`、`PIECE_INVARIANT`、`FLIGHT_INVARIANT`、`PENDING_INVARIANT`、`CAPACITY_INVARIANT`、`POSITION_INVARIANT`、`SPACING_INVARIANT`、`TRAY_IDENTITY_INVARIANT`、`CONSERVATION_INVARIANT`。
 
 ## 拍序与实算结果
 
-每拍先封存到截止拍的航班，再推进原有 E/R，随后推进 M 旧盘、推进并冻结 A/B、处理支线异常请求、仲裁 M 入口。新进段盘下一拍才运动。M 头盘满足 `y=min(L,x+v)`，后盘还受前方留段盘坐标减间距约束。入口看旧盘移动后的最后坐标和当前容量。装载对重量求和，对每袋重量乘槽臂求矩，再用 `Cmin*W ≤ J ≤ Cmax*W` 进行包含端点的比较。
+已开拖运账时，每拍先登记当拍 `lanes` 并淘汰不相容预报，完成到拍的在途交接，再按存活预报与承诺状态决定本拍发车；随后才封存到截止拍的航班、推进原有 E/R，随后推进 M 旧盘、推进并冻结 A/B、处理支线异常请求、仲裁 M 入口。新进段盘下一拍才运动。M 头盘满足 `y=min(L,x+v)`，后盘还受前方留段盘坐标减间距约束。入口看旧盘移动后的最后坐标和当前容量。装载对重量求和，对每袋重量乘槽臂求矩，再用 `Cmin*W ≤ J ≤ Cmax*W` 进行包含端点的比较。
 
 下面的坐标和重量由 `demo` 的夹具回执与断言复算。各行独立开账。
 

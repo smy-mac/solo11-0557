@@ -16,6 +16,10 @@ def fixture(name):
 @contextmanager
 def bench(folder, name, data=None):
     path = Path(folder) / (name + '.sqlite')
+    counter = 1
+    while path.exists():
+        path = Path(folder) / (f'{name}-{counter}.sqlite')
+        counter += 1
     with storage.connect(path, create=True) as db:
         storage.initialize(db)
         storage.submit(db, 'seed', fixture(name) if data is None else data)
@@ -228,6 +232,99 @@ def backpressure(s):
             s.check('blocked by R', reason(receipt, 'LOAD_DECISION', 'T1' if step == 1 else 'T2'), 'RETURN_FULL')
 
 
+def tow_seed(cutoff_f):
+    data = fixture('backpressure')
+    data['flights'][0]['cutoff'] = cutoff_f
+    data['flights'][1]['cutoff'] = 5
+    data['bags'].append(dict(id='P3', label='tag-P3', mass=2, flight='G', slot='plus'))
+    data['loaded'] = ['P3']
+    return data
+
+
+def tow_decisions(receipt):
+    return {event['flight']: event['reason'] for event in receipt['decisions']
+            if event['action'] == 'TOW_DECISION'}
+
+
+def advance_lanes(s, ticks, lanes=None):
+    for _ in range(ticks):
+        payload = s.payload('step')
+        if lanes is not None:
+            payload['lanes'] = lanes
+        storage.submit(s.db, 'step', payload)
+
+
+def tow_cutoff(s):
+    """Sealed manifest decides whether an order can be signed at all."""
+    advance_lanes(s, 5)
+    forecasts = [[dict(tick=tick, flights=['F', 'G']) for tick in range(6, 11)]]
+    receipt = storage.submit(s.db, 'tow book', s.payload(
+        'tow book', forecasts=forecasts,
+        requests=[dict(flight='F', bags=['P1', 'P2'], deadline=10)]))
+    cutoff = s.world().flights['F']['cutoff']
+    expected = 'PROMISED' if cutoff == 5 else 'TOW_MANIFEST_BAG'
+    s.check('F order against sealed manifest', tow_decisions(receipt), {'F': expected})
+    manifest = s.world().manifests['F']
+    s.check('F manifest pieces', sorted(piece['bag'] for piece in manifest['pieces']),
+            ['P1', 'P2'] if cutoff == 5 else ['P1'])
+
+
+def contention_forecasts():
+    return [[dict(tick=6, flights=['F', 'G']), dict(tick=8, flights=['F'])],
+            [dict(tick=6, flights=['F', 'G']), dict(tick=8, flights=['G'])]]
+
+
+def tow_contention(s, policy):
+    """One shared message at tick 6 hides which lane tick 8 will open; only one signs."""
+    advance_lanes(s, 5)
+    requests = [dict(flight='F', bags=['P1', 'P2'], deadline=10),
+                dict(flight='G', bags=['P3'], deadline=10, transfer='tight connection')]
+    receipt = storage.submit(s.db, 'tow book', s.payload(
+        'tow book', forecasts=contention_forecasts(), requests=requests, policy=policy))
+    winner, loser = ('F', 'G') if policy == 'pieces' else ('G', 'F')
+    s.check('contention winner under ' + policy, tow_decisions(receipt),
+            {winner: 'PROMISED', loser: 'TOW_INFEASIBLE'})
+    advance_lanes(s, 1, lanes=['F', 'G'])
+    commitment = next(iter(s.world().tow_commitments.values()))
+    s.check('winner dispatched at tick 6', (commitment['flight'], commitment['state']),
+            (winner, 'DISPATCHED'))
+    advance_lanes(s, 1, lanes=[])
+    loser_bags = {'F': ['P1', 'P2'], 'G': ['P3']}[loser]
+    extra = {'transfer': 'tight connection'} if loser == 'G' else {}
+    again = storage.submit(s.db, 'tow book', s.payload(
+        'tow book', requests=[dict(flight=loser, bags=loser_bags, deadline=10, **extra)]))
+    s.check('loser cannot sign while truck in transit', tow_decisions(again),
+            {loser: 'TOW_INFEASIBLE'})
+    advance_lanes(s, 1, lanes=['F'])
+    handoff = next(iter(s.world().tow_handoffs.values()))
+    s.check('single handoff at tick 8 for winner', (handoff['flight'], handoff['tick']), (winner, 8))
+    s.check('handoff keeps the sealed manifest pieces', handoff['pieces'],
+            ['P1', 'P2'] if winner == 'F' else ['P3'])
+    s.check('exactly one handoff recorded', len(s.world().tow_handoffs), 1)
+
+
+def tow_wait(s, branch_open):
+    """F alone is promiseable: the schedule waits for the actual lane message."""
+    advance_lanes(s, 5)
+    forecasts = [[dict(tick=7, flights=['F']), dict(tick=8, flights=[])],
+                 [dict(tick=7, flights=[]), dict(tick=8, flights=['F'])]]
+    receipt = storage.submit(s.db, 'tow book', s.payload(
+        'tow book', forecasts=forecasts,
+        requests=[dict(flight='F', bags=['P1', 'P2'], deadline=10)]))
+    s.check('F signs while waiting for the lane message', tow_decisions(receipt), {'F': 'PROMISED'})
+    advance_lanes(s, 1, lanes=[])
+    if branch_open == 7:
+        advance_lanes(s, 1, lanes=['F'])
+        advance_lanes(s, 2, lanes=[])
+    else:
+        advance_lanes(s, 1, lanes=[])
+        advance_lanes(s, 1, lanes=['F'])
+        advance_lanes(s, 2, lanes=[])
+    s.check('handoff lands at the promised tick',
+            [row['tick'] for row in s.world().tow_handoffs.values()],
+            [9 if branch_open == 7 else 10])
+
+
 def run_demo():
     scenarios = {}
 
@@ -251,4 +348,22 @@ def run_demo():
                                          ('balance-success', balance, False), ('balance-reject', balance, True)]:
             exercise(folder, name, name, scenario, rejected)
         exercise(folder, 'backpressure', 'backpressure', backpressure)
+
+        def configure_cutoff(cutoff_f):
+            def configure(data):
+                data.update(tow_seed(cutoff_f))
+            return configure
+
+        exercise(folder, 'tow-cutoff-4', 'backpressure', tow_cutoff, configure=configure_cutoff(4))
+        exercise(folder, 'tow-cutoff-5', 'backpressure', tow_cutoff, configure=configure_cutoff(5))
+
+        def configure_tow(data):
+            data.update(tow_seed(5))
+
+        for policy in ('pieces', 'transfer'):
+            exercise(folder, 'tow-contention-' + policy, 'backpressure', tow_contention, policy,
+                     configure=configure_tow)
+        for branch_open in (7, 8):
+            exercise(folder, 'tow-wait-' + str(branch_open), 'backpressure', tow_wait, branch_open,
+                     configure=configure_tow)
     return dict(ok=all(c['ok'] for s in scenarios.values() for c in s['assertions']), scenarios=scenarios)

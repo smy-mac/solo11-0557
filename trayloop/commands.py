@@ -1,4 +1,4 @@
-from . import buffer, loading, motion, returns, routing, seed
+from . import buffer, loading, motion, returns, routing, seed, tow
 from .validation import REV_LIMIT, fields, integer, require, text
 
 BASE = 'request_id expected_revision at_tick'
@@ -8,10 +8,12 @@ COMMANDS = {
     'sort correct': (routing.correct, 'tray line label flight slot reason expected_binding_revision', ''),
     'merge offer': (buffer.offer, 'tray bag line credential', ''),
     'load offer': (loading.offer, 'tray bag credential', ''),
+    'tow book': (tow.book, 'requests', 'forecasts policy'),
 }
 
 
 def step(world, data):
+    tow.on_step(world, data)
     loading.seal(world)
     returns.advance(world)
     buffer.advance(world)
@@ -20,7 +22,7 @@ def step(world, data):
     buffer.admit(world)
 
 
-COMMANDS['step'] = (step, '', 'slips reads')
+COMMANDS['step'] = (step, '', 'slips reads lanes')
 
 
 def validate(command, data):

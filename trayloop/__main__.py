@@ -9,13 +9,14 @@ from .validation import Rejected, encode, read
 def parser():
     root = argparse.ArgumentParser(prog='python -m trayloop')
     sub = root.add_subparsers(dest='command', required=True)
-    for command in ('init', 'seed', 'sort', 'merge', 'load', 'step', 'show', 'audit', 'demo'):
+    for command in ('init', 'seed', 'sort', 'merge', 'load', 'tow', 'step', 'show', 'audit', 'demo'):
         options = sub.add_parser(command)
         if command != 'demo':
             options.add_argument('--db', required=True)
-        if command in ('sort', 'merge', 'load'):
-            options.add_argument('action', choices=['feed', 'correct'] if command == 'sort' else ['offer'])
-        if command in ('seed', 'sort', 'merge', 'load', 'step'):
+        if command in ('sort', 'merge', 'load', 'tow'):
+            options.add_argument('action', choices=['feed', 'correct'] if command == 'sort'
+                                 else ['book'] if command == 'tow' else ['offer'])
+        if command in ('seed', 'sort', 'merge', 'load', 'tow', 'step'):
             options.add_argument('--file', required=True)
         if command == 'show':
             options.add_argument('--tick', type=int)
